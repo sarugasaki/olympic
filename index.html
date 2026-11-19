@@ -1,0 +1,774 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>オリンピック精算</title>
+<style>
+:root{--bg:#f3f6ef;--ink:#16251c;--mut:#5d6b62;--turf:#1b5b39;--line:#d3dbcd;--card:#fff;--bad:#b3261e}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 "Hiragino Sans","Noto Sans JP",system-ui,sans-serif;font-variant-numeric:tabular-nums}
+main{max-width:560px;margin:0 auto;padding:calc(12px + env(safe-area-inset-top)) 12px calc(84px + env(safe-area-inset-bottom))}
+button,input{font:inherit;color:inherit}
+button{min-height:44px;border:1px solid var(--line);background:var(--card);border-radius:10px;padding:0 12px}
+button:disabled{opacity:.35}
+.row.lock button:disabled{opacity:.6}
+.row{user-select:none;-webkit-user-select:none}
+.grip{width:36px;padding:0;border:0;background:none;color:var(--mut);font-size:1.4rem;touch-action:none;cursor:grab;flex:none}
+.grip:disabled{opacity:.25;cursor:default}
+.row.drag{position:relative;z-index:5;border-color:var(--turf);box-shadow:0 8px 24px rgba(22,37,28,.25);cursor:grabbing}
+button:focus-visible,input:focus-visible{outline:3px solid #e0b72e;outline-offset:1px}
+h2{font-size:1.1rem;margin:18px 0 8px}
+.chips{display:flex;gap:6px;overflow-x:auto;padding:4px 0 8px}
+.chip{min-width:44px;padding:0}
+.chip.on{background:var(--turf);color:#fff;border-color:var(--turf)}
+.chip.done:not(.on){border-color:var(--turf);color:var(--turf);font-weight:700}
+.sub{color:var(--mut);font-size:.85rem;margin:0 0 4px}
+.row{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:10px;margin:8px 0}
+.top{display:flex;align-items:center;gap:8px}
+.top b{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.pts{color:var(--turf);font-weight:700;font-size:.9rem;white-space:nowrap}
+.medal{width:34px;height:34px;border-radius:50%;display:grid;place-items:center;color:#fff;font-weight:700;flex:none}
+.m0{background:#c99a12}.m1{background:#8f9aa3}.m2{background:#a8622f}.m3{background:#5b6670}
+.mv{display:flex;gap:4px}.mv button{width:44px;padding:0}
+.ctl{display:flex;gap:8px;margin-top:8px;flex-wrap:wrap;align-items:center}
+.seg{display:flex;flex:1;min-width:210px}
+.seg button{flex:1;border-radius:0;margin-left:-1px;padding:0 4px;font-size:.9rem}
+.seg button:first-child{border-radius:10px 0 0 10px;margin:0}
+.seg button:last-child{border-radius:0 10px 10px 0}
+.seg .on{background:var(--turf);color:#fff;border-color:var(--turf)}
+.step{display:flex;align-items:center;gap:6px}
+.step button{width:44px;padding:0;font-size:1.3rem}
+.step output{min-width:28px;text-align:center;font-size:1.4rem;font-weight:700}
+.main{width:100%;background:var(--turf);color:#fff;border-color:var(--turf);font-weight:700;margin-top:6px}
+.nav2{display:flex;gap:8px;margin-top:8px}.nav2 button{flex:1}
+.err{background:#fdecea;color:var(--bad);border:1px solid #f1b8b3;border-radius:10px;padding:8px 12px;margin:8px 0;font-size:.9rem}
+nav{position:fixed;left:0;right:0;bottom:0;display:flex;background:var(--turf);padding-bottom:env(safe-area-inset-bottom)}
+nav button{flex:1;border:0;border-radius:0;background:none;color:#cfe3d5;min-height:56px}
+nav .on{color:#fff;font-weight:700;box-shadow:inset 0 3px #e0b72e}
+.sc{overflow-x:auto;border:1px solid var(--line);border-radius:12px;background:var(--card)}
+table{border-collapse:collapse;font-size:.85rem;width:100%}
+th,td{padding:6px 8px;text-align:center;white-space:nowrap;border-bottom:1px solid var(--line)}
+th:first-child,td:first-child{position:sticky;left:0;background:var(--card);text-align:left}
+td:last-child,th:last-child{font-weight:700}
+.pos{color:var(--turf)}.neg{color:var(--bad)}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:4px 12px}
+.li{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:10px 0;border-bottom:1px solid var(--line)}
+.li:last-child{border:0}
+.sw,.rd{display:flex;align-items:center;gap:10px;min-height:44px}
+input[type=checkbox],input[type=radio]{width:22px;height:22px;accent-color:var(--turf)}
+input[type=number],input[type=text]{min-height:44px;border:1px solid var(--line);border-radius:10px;padding:0 10px;background:#fff}
+input[type=number]{width:110px;text-align:right}
+input[type=text]{width:100%;margin:3px 0}
+.nm{display:flex;justify-content:space-between;align-items:center;gap:8px}
+details{margin-top:10px}summary{min-height:44px;display:flex;align-items:center}
+</style>
+</head>
+<body>
+<main id="v"></main>
+<nav id="nav"></nav>
+<script>
+window.addEventListener('error', function (e) {
+  var v = document.getElementById('v');
+  if (v) v.innerHTML = '<div style="padding:16px;color:#b3261e">エラーが発生しました: ' + String(e.message).replace(/</g, '&lt;') + '</div>';
+});
+</script>
+<script>
+/**
+ * オリンピック(ゴルフ) ポイント計算ロジック
+ * - UI/DOM/localStorage には一切依存しない純粋関数のみ
+ * - ブラウザでは window.OlympicLogic、Node では module.exports として利用可能
+ *
+ * 判定の流れ(1ホールごと):
+ *   1) 入力チェック
+ *   2) 各プレイヤーの獲得ポイント(award)を判定
+ *   3) 倍付けを獲得ポイントにのみ適用
+ *   4) 3パット罰符を加算
+ */
+(function (root) {
+  'use strict';
+
+  var RANK_KEYS = ['gold', 'silver', 'bronze', 'iron'];
+  var ENTRY_TYPES = ['putter', 'chipin', 'nonPutter'];
+  var MULTIPLIER_MODES = ['allFourOnePutt', 'goldWinnerOnly'];
+  var CHIPIN_CONFLICT = ['diamond', 'gold'];
+
+  var DEFAULT_SETTINGS = {
+    basePoints: { gold: 4, silver: 3, bronze: 2, iron: 1 },
+    localRules: {
+      diamond: { enabled: true, points: 5 },
+      kuzuIron: { enabled: true, points: -1 },
+      threePuttPenalty: { enabled: true, points: -1, threshold: 3 },
+      onePuttMultiplier: { enabled: false, multiplier: 2, mode: 'allFourOnePutt' },
+      birdieMultiplier: { enabled: false, multiplier: 2, eagleMultiplier: 3 },
+      goldIron: { enabled: false, twoPuttPoints: 1, threePuttPoints: -1 }
+    },
+    conflictRules: { chipInOnFarthest: 'diamond', multiplierStacking: 'multiply', extinguish: 'off', protectBirdie: false },
+    rate: { yenPerPoint: 100 }
+  };
+
+  /** 未指定の設定項目を既定値で補完した設定を返す */
+  function mergeSettings(user) {
+    var s = user || {};
+    var lr = s.localRules || {};
+    var d = DEFAULT_SETTINGS;
+    return {
+      basePoints: Object.assign({}, d.basePoints, s.basePoints),
+      localRules: {
+        diamond: Object.assign({}, d.localRules.diamond, lr.diamond),
+        kuzuIron: Object.assign({}, d.localRules.kuzuIron, lr.kuzuIron),
+        threePuttPenalty: Object.assign({}, d.localRules.threePuttPenalty, lr.threePuttPenalty),
+        onePuttMultiplier: Object.assign({}, d.localRules.onePuttMultiplier, lr.onePuttMultiplier),
+        birdieMultiplier: Object.assign({}, d.localRules.birdieMultiplier, lr.birdieMultiplier),
+        goldIron: Object.assign({}, d.localRules.goldIron, lr.goldIron)
+      },
+      conflictRules: Object.assign({}, d.conflictRules, s.conflictRules),
+      rate: Object.assign({}, d.rate, s.rate)
+    };
+  }
+
+  /** ホール入力の妥当性チェック。エラーメッセージの配列を返す(空なら正常) */
+  function validateHole(hole, playerIds) {
+    var errors = [];
+    if (!hole || !Array.isArray(hole.order) || !hole.results) {
+      return ['order または results がありません'];
+    }
+    if (hole.order.length !== playerIds.length) {
+      errors.push('order は ' + playerIds.length + ' 人分が必要です');
+    }
+    if (new Set(hole.order).size !== hole.order.length) {
+      errors.push('order にプレイヤーの重複があります');
+    }
+    hole.order.forEach(function (pid) {
+      if (playerIds.indexOf(pid) === -1) errors.push('order に不明なプレイヤー: ' + pid);
+    });
+    playerIds.forEach(function (pid) {
+      var r = hole.results[pid];
+      if (!r) { errors.push(pid + ' の results がありません'); return; }
+      if (ENTRY_TYPES.indexOf(r.entry) === -1) {
+        errors.push(pid + ' の entry が不正です: ' + r.entry);
+        return;
+      }
+      // under: 0=パー以上, 1=バーディー, 2=イーグル以上(省略時は0)
+      if (r.under !== undefined && [0, 1, 2].indexOf(r.under) === -1) {
+        errors.push(pid + ' の under は0・1・2のいずれかです');
+      }
+      // パターで入れた場合のみ putts を使う(チップイン/パター以外では無視)
+      if (r.entry === 'putter' && !(Number.isInteger(r.putts) && r.putts >= 1)) {
+        errors.push(pid + ' の putts は1以上の整数が必要です');
+      }
+    });
+    return errors;
+  }
+
+  /**
+   * 1ホール分のポイントを計算する
+   * @returns {{ok:boolean, errors:string[], multiplierApplied:boolean,
+   *            players:Object<string,{rank:number, award:{type:string,points:number}|null,
+   *            earned:number, multiplier:number, penalty:number, total:number}>}}
+   */
+  function calcHole(hole, playerIds, settingsInput) {
+    var errors = validateHole(hole, playerIds);
+    if (errors.length) return { ok: false, errors: errors, multiplierApplied: false, players: {} };
+
+    var st = mergeSettings(settingsInput);
+    var lr = st.localRules;
+    var base = st.basePoints;
+    var out = {};
+
+    // 1.5) 金鉄ルール: 一番遠い人(金)が1パットを外し、鉄の人よりカップに近づいた場合(hole.goldIron)、
+    //      他の人のメダルが1つずつ繰り上がり、外した人は一番近い位置(鉄)になる(ポイントは獲得できない)
+    var ord = hole.order.slice(), shifted = false;
+    var first = hole.results[ord[0]];
+    if (lr.goldIron.enabled && hole.goldIron && first.entry === 'putter' && first.putts >= 2) {
+      ord = ord.slice(1).concat(ord[0]);
+      shifted = true;
+    }
+
+    // 2) 獲得ポイントの判定
+    ord.forEach(function (pid, idx) {
+      var r = hole.results[pid];
+      var rankKey = RANK_KEYS[idx];
+      var award = null;
+
+      if (r.entry === 'putter') {
+        // グリーン上から1パットで成功したときだけ順位ポイント
+        if (r.putts === 1) award = { type: rankKey, points: base[rankKey] };
+      } else if (r.entry === 'chipin') {
+        if (lr.diamond.enabled) {
+          if (idx === 0 && st.conflictRules.chipInOnFarthest === 'gold') {
+            award = { type: 'gold', points: base.gold };
+          } else {
+            award = { type: 'diamond', points: lr.diamond.points };
+          }
+        } else {
+          // ダイヤモンド無効時は、順位どおりの1パット成功として扱う
+          award = { type: rankKey, points: base[rankKey] };
+        }
+      } else if (r.entry === 'nonPutter') {
+        if (lr.kuzuIron.enabled) award = { type: 'kuzuIron', points: lr.kuzuIron.points };
+      }
+
+      out[pid] = {
+        rank: idx + 1,
+        award: award,
+        earned: award ? award.points : 0,
+        multiplier: 1,
+        penalty: 0,
+        voided: false,
+        total: 0
+      };
+    });
+
+    // 2.5) 火消し: 後から(order で後ろの人が)入れた人が、先に入れた人のポイントを無効(0pt)にする
+    //   extinguish = 'allOnePutt' : 獲得ポイントのあるすべての人が対象(ダイヤ含む。クズ鉄は対象外)
+    //                protectBirdie が true なら、先のバーディーは後のパー(バーディー未満)では消えない
+    //   extinguish = 'birdieOnly' : バーディー同士のときだけ、先のバーディーを無効にする
+    var xm = st.conflictRules.extinguish;
+    if (xm === 'allOnePutt' || xm === 'birdieOnly') {
+      var cands = [];
+      ord.forEach(function (pid) {
+        var a = out[pid].award;
+        if (a && a.type !== 'kuzuIron') cands.push({ pid: pid, birdie: hole.results[pid].under >= 1 });
+      });
+      cands.forEach(function (e, i) {
+        var killed = cands.slice(i + 1).some(function (l) {
+          if (xm === 'birdieOnly') return e.birdie && l.birdie;
+          return !(st.conflictRules.protectBirdie && e.birdie && !l.birdie);
+        });
+        if (killed) { out[e.pid].voided = true; out[e.pid].earned = 0; }
+      });
+    }
+
+    // 3) 倍付け(獲得ポイントにのみ適用。罰符は対象外)
+    var mult = lr.onePuttMultiplier;
+    var multiplierApplied = false;
+    if (mult.enabled) {
+      if (mult.mode === 'allFourOnePutt') {
+        var allOne = playerIds.every(function (pid) {
+          return hole.results[pid].entry === 'putter' && hole.results[pid].putts === 1;
+        });
+        if (allOne) {
+          playerIds.forEach(function (pid) { out[pid].multiplier = mult.multiplier; });
+          multiplierApplied = true;
+        }
+      } else if (mult.mode === 'goldWinnerOnly') {
+        playerIds.forEach(function (pid) {
+          if (out[pid].award && out[pid].award.type === 'gold' && !out[pid].voided) {
+            out[pid].multiplier = mult.multiplier;
+            multiplierApplied = true;
+          }
+        });
+      }
+    }
+
+    // 3.5) バーディー/イーグル倍付け(ダイヤ含む獲得ポイントに適用。クズ鉄は対象外)
+    //      他の倍付けと重なる場合は conflictRules.multiplierStacking で
+    //      multiply(掛け算: 2倍×2倍=4倍) / add(足し算: 2倍+2倍=3倍) を選ぶ
+    var bm = lr.birdieMultiplier;
+    if (bm.enabled) {
+      playerIds.forEach(function (pid) {
+        var r = hole.results[pid], a = out[pid].award;
+        if (!a || out[pid].voided || a.type === 'kuzuIron' || !(r.under >= 1)) return;
+        var f = r.under >= 2 ? bm.eagleMultiplier : bm.multiplier;
+        var cur = out[pid].multiplier;
+        out[pid].multiplier = st.conflictRules.multiplierStacking === 'add' ? cur + f - 1 : cur * f;
+        out[pid].birdie = r.under >= 2 ? 'eagle' : 'birdie';
+      });
+    }
+
+    // 4) 3パット罰符(パターを使ったプレイヤーのみ) → 合計
+    //      金鉄ルール適用時は、外した人(鉄の位置の人)のパット数で追加ポイント:
+    //        2パット → twoPuttPoints(+1)
+    //        3パット以上 → threePuttPoints(-1pt。精算収支では本人-3・他の3人は各+1)
+    //      この人には通常の3パット罰符は付けない(この点数に置き換える)
+    var gi = lr.goldIron;
+    var dpid = shifted ? ord[ord.length - 1] : null;
+    var dputts = shifted ? hole.results[dpid].putts : 0;
+    playerIds.forEach(function (pid) {
+      var r = hole.results[pid];
+      var p = lr.threePuttPenalty;
+      if (p.enabled && r.entry === 'putter' && r.putts >= p.threshold && pid !== dpid) {
+        out[pid].penalty = p.points;
+      }
+      out[pid].goldIron = 0;
+      if (shifted) {
+        if (pid === dpid) out[pid].goldIron = dputts >= 3 ? gi.threePuttPoints : gi.twoPuttPoints;
+      }
+      out[pid].total = out[pid].earned * out[pid].multiplier + out[pid].penalty + out[pid].goldIron;
+    });
+
+    // 精算収支(pt) = 自分の点 ×(人数-1) − 他の人の合計点 = 人数 × 自分の点 − 全員の合計点
+    var sumAll = playerIds.reduce(function (s, pid) { return s + out[pid].total; }, 0);
+    playerIds.forEach(function (pid) { out[pid].net = playerIds.length * out[pid].total - sumAll; });
+
+    return { ok: true, errors: [], multiplierApplied: multiplierApplied, order: ord, shifted: shifted, players: out };
+  }
+
+  /**
+   * ラウンド全体の集計。completed:true のホールのみ対象。
+   * 不正なホールは集計から除外し、errors に理由を残す。
+   * @returns {{byHole:Object, total:Object<string,number>, errors:Array}}
+   */
+  function calcRound(state) {
+    var playerIds = state.players.map(function (p) { return p.id; });
+    var total = {}, net = {};
+    playerIds.forEach(function (pid) { total[pid] = 0; net[pid] = 0; });
+    var byHole = {};
+    var errors = [];
+
+    (state.holes || []).forEach(function (hole) {
+      if (!hole.completed) return;
+      var res = calcHole(hole, playerIds, state.settings);
+      if (!res.ok) {
+        errors.push({ hole: hole.hole, messages: res.errors });
+        return;
+      }
+      byHole[hole.hole] = res;
+      playerIds.forEach(function (pid) { total[pid] += res.players[pid].total; net[pid] += res.players[pid].net; });
+    });
+
+    return { byHole: byHole, total: total, net: net, errors: errors };
+  }
+
+  var api = {
+    DEFAULT_SETTINGS: DEFAULT_SETTINGS,
+    RANK_KEYS: RANK_KEYS,
+    ENTRY_TYPES: ENTRY_TYPES,
+    MULTIPLIER_MODES: MULTIPLIER_MODES,
+    CHIPIN_CONFLICT: CHIPIN_CONFLICT,
+    mergeSettings: mergeSettings,
+    validateHole: validateHole,
+    calcHole: calcHole,
+    calcRound: calcRound
+  };
+
+  if (typeof module !== 'undefined' && module.exports) module.exports = api;
+  root.OlympicLogic = api;
+})(typeof window !== 'undefined' ? window : globalThis);
+
+</script>
+<script>
+/**
+ * オリンピック(ゴルフ) 精算ロジック
+ * - 合計ポイントの総当たり差分から、金額・送金リスト・共有用テキストを作る
+ * - UI/DOM/localStorage には依存しない純粋関数のみ
+ * - ブラウザでは先に olympic-logic.js を読み込むこと(window.OlympicLogic を参照)
+ *
+ * 精算の考え方:
+ *   2人の間の金額 = (Aの合計pt - Bの合計pt) × 1ptあたりの金額
+ *   各人の収支(net) = 他の3人との差額の合計(= 自分の合計pt×3 - 他3人の合計pt) × レート
+ *   全員のnetの合計は必ず0になる(誰かのプラス = 誰かのマイナス)
+ */
+(function (root) {
+  'use strict';
+
+  var Logic = (typeof require !== 'undefined' && typeof module !== 'undefined')
+    ? require('./olympic-logic.js')
+    : root.OlympicLogic;
+
+  function noNegZero(n) { return n === 0 ? 0 : n; } // -0 を 0 にそろえる
+
+  /**
+   * 合計ポイントから精算結果を作る
+   * @param {Object<string,number>} totals  プレイヤーID → 合計pt
+   * @param {string[]} playerIds            プレイヤーID(表示順)
+   * @param {number} yenPerPoint            1ptあたりの金額
+   */
+  function settle(totals, playerIds, yenPerPoint) {
+    var rate = Number(yenPerPoint);
+    if (!isFinite(rate) || rate < 0) {
+      return { ok: false, errors: ['yenPerPoint は0以上の数値が必要です'] };
+    }
+    var n = playerIds.length;
+
+    // 0) 入力チェック: 全員の合計ptが数値であること(欠けているとNaNが混ざり、精算が狂う)
+    var badTotals = playerIds.filter(function (pid) {
+      return typeof totals[pid] !== 'number' || !isFinite(totals[pid]);
+    });
+    if (badTotals.length) {
+      return {
+        ok: false,
+        errors: badTotals.map(function (pid) { return pid + ' の合計ptが数値ではありません'; })
+      };
+    }
+
+    // 1) 総当たりの金額表 matrix[a][b] = Aが Bから受け取る金額(負ならAがBに支払う)
+    //    端数処理は i<j の組でだけ行い、逆向きは符号反転 → 必ず netの合計が0になる
+    var matrix = {};
+    playerIds.forEach(function (a) { matrix[a] = {}; matrix[a][a] = 0; });
+    for (var i = 0; i < n; i++) {
+      for (var j = i + 1; j < n; j++) {
+        var a = playerIds[i], b = playerIds[j];
+        var v = noNegZero(Math.round((totals[a] - totals[b]) * rate));
+        matrix[a][b] = v;
+        matrix[b][a] = noNegZero(-v);
+      }
+    }
+
+    // 2) 各人の収支
+    var net = {};
+    playerIds.forEach(function (a) {
+      net[a] = noNegZero(playerIds.reduce(function (s, b) { return s + matrix[a][b]; }, 0));
+    });
+
+    // 3) 対戦ごとの支払い一覧(支払う側 → 受け取る側)
+    var pairs = [];
+    for (var x = 0; x < n; x++) {
+      for (var y = x + 1; y < n; y++) {
+        var p = playerIds[x], q = playerIds[y], m = matrix[p][q];
+        if (m > 0) pairs.push({ from: q, to: p, amount: m });
+        else if (m < 0) pairs.push({ from: p, to: q, amount: -m });
+      }
+    }
+
+    // 4) 送金回数を減らした精算(収支の大きい順に貸し借りをぶつける)
+    var transfers = minimizeTransfers(net, playerIds);
+
+    // 5) 整合性チェック: 全員の収支の合計が0でなければエラー
+    var balanceErrors = verifyBalance(net, playerIds, transfers);
+    if (balanceErrors.length) {
+      return { ok: false, errors: balanceErrors, net: net };
+    }
+
+    return {
+      ok: true,
+      errors: [],
+      rate: rate,
+      totals: Object.assign({}, totals),
+      ranking: buildRanking(totals, playerIds),
+      matrix: matrix,
+      net: net,
+      pairs: pairs,
+      transfers: transfers
+    };
+  }
+
+  /**
+   * 精算の整合性チェック。エラーメッセージの配列を返す(空なら正常)
+   *  - 全員の収支(プラスマイナス)を足して0になること
+   *  - 送金リストを実行すると全員の収支が0になること
+   */
+  function verifyBalance(net, playerIds, transfers) {
+    var errors = [];
+    var total = playerIds.reduce(function (s, pid) { return s + net[pid]; }, 0);
+    if (total !== 0) {
+      errors.push('全員の収支の合計が0になりません(差額: ' + total + '円)');
+    }
+    if (transfers) {
+      var bal = {};
+      playerIds.forEach(function (pid) { bal[pid] = net[pid]; });
+      transfers.forEach(function (t) {
+        bal[t.from] += t.amount;
+        bal[t.to] -= t.amount;
+      });
+      playerIds.forEach(function (pid) {
+        if (bal[pid] !== 0) {
+          errors.push('送金リストを実行しても ' + pid + ' の収支が0になりません(残り: ' + bal[pid] + '円)');
+        }
+      });
+    }
+    return errors;
+  }
+
+  /**
+   * 送金リストを作る。支払う人の大きい順 × 受け取る人の大きい順に消し込む。
+   * 4人の場合、この方法で送金回数は最小(最大3回)になる。
+   */
+  function minimizeTransfers(net, playerIds) {
+    var debtors = [], creditors = [];
+    playerIds.forEach(function (pid, idx) {
+      if (net[pid] < 0) debtors.push({ id: pid, amt: -net[pid], idx: idx });
+      else if (net[pid] > 0) creditors.push({ id: pid, amt: net[pid], idx: idx });
+    });
+    // 金額の大きい順。同額は表示順で安定させる
+    var byAmt = function (u, v) { return v.amt - u.amt || u.idx - v.idx; };
+    debtors.sort(byAmt);
+    creditors.sort(byAmt);
+
+    var out = [];
+    var d = 0, c = 0;
+    while (d < debtors.length && c < creditors.length) {
+      var pay = Math.min(debtors[d].amt, creditors[c].amt);
+      out.push({ from: debtors[d].id, to: creditors[c].id, amount: pay });
+      debtors[d].amt -= pay;
+      creditors[c].amt -= pay;
+      if (debtors[d].amt === 0) d++;
+      if (creditors[c].amt === 0) c++;
+    }
+    return out;
+  }
+
+  /** 合計ptの高い順に並べる。同点は同順位(1位, 1位, 3位...) */
+  function buildRanking(totals, playerIds) {
+    var list = playerIds.map(function (pid, idx) { return { id: pid, total: totals[pid], idx: idx }; });
+    list.sort(function (a, b) { return b.total - a.total || a.idx - b.idx; });
+    var rank = 0, prev = null;
+    return list.map(function (e, i) {
+      if (prev === null || e.total !== prev) rank = i + 1;
+      prev = e.total;
+      return { id: e.id, total: e.total, rank: rank };
+    });
+  }
+
+  /** ラウンド状態(state)から合計ptと精算を一度に作る */
+  function settleRound(state) {
+    var round = Logic.calcRound(state);
+    var ids = state.players.map(function (p) { return p.id; });
+    var rate = state.settings && state.settings.rate && state.settings.rate.yenPerPoint;
+    var res = settle(round.total, ids, rate === undefined ? Logic.DEFAULT_SETTINGS.rate.yenPerPoint : rate);
+    res.holeErrors = round.errors; // 入力に誤りがあり集計から除外されたホール
+    // 入力に誤りのあるホールがあると合計ptが実際と合わず、金額が狂う → 精算はエラーにする
+    if (round.errors.length) {
+      res.ok = false;
+      res.errors = (res.errors || []).concat(round.errors.map(function (e) {
+        return e.hole + '番ホールの入力に誤りがあります: ' + e.messages.join(' / ');
+      }));
+    }
+    return res;
+  }
+
+  function formatYen(n) {
+    return String(Math.abs(Math.round(n))).replace(/\B(?=(\d{3})+(?!\d))/g, ',') + '円';
+  }
+
+  function formatPt(n) { return (n > 0 ? '+' : '') + n + 'pt'; }
+
+  /** LINEなどに貼り付けられる共有用テキスト。names は プレイヤーID → 表示名 */
+  function toText(result, names) {
+    var nm = function (id) { return (names && names[id]) || id; };
+    var lines = [];
+    lines.push('【オリンピック精算】 1pt = ' + formatYen(result.rate));
+    lines.push('');
+    lines.push('■ 合計ポイント');
+    result.ranking.forEach(function (r) {
+      lines.push(r.rank + '位 ' + nm(r.id) + ' ' + formatPt(r.total));
+    });
+    lines.push('');
+    lines.push('■ 精算');
+    if (result.transfers.length === 0) {
+      lines.push('精算なし(全員同点)');
+    } else {
+      result.transfers.forEach(function (t) {
+        lines.push(nm(t.from) + ' → ' + nm(t.to) + ' ' + formatYen(t.amount));
+      });
+    }
+    return lines.join('\n');
+  }
+
+  var api = {
+    settle: settle,
+    settleRound: settleRound,
+    minimizeTransfers: minimizeTransfers,
+    verifyBalance: verifyBalance,
+    buildRanking: buildRanking,
+    formatYen: formatYen,
+    toText: toText
+  };
+
+  if (typeof module !== 'undefined' && module.exports) module.exports = api;
+  root.OlympicSettlement = api;
+})(typeof window !== 'undefined' ? window : globalThis);
+
+</script>
+<script>
+const L = OlympicLogic, S = OlympicSettlement, KEY = 'olympic-v1';
+const MED = ['金', '銀', '銅', '鉄'];
+const AW = { gold: '金', silver: '銀', bronze: '銅', iron: '鉄', diamond: 'ダイヤ', kuzuIron: 'クズ鉄' };
+const TABS = [['settings', '設定'], ['hole', 'ホール'], ['score', 'スコア'], ['pay', '精算']];
+const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const sg = n => n > 0 ? '+' + n : String(n);
+const yen = n => (n > 0 ? '+' : n < 0 ? '−' : '') + S.formatYen(n);
+const cls = n => n > 0 ? 'pos' : n < 0 ? 'neg' : '';
+
+function fresh() {
+  const ids = ['p1', 'p2', 'p3', 'p4'];
+  return {
+    version: 1, rev: 2, tab: 'hole', cur: 1,
+    players: ids.map((id, i) => ({ id, name: 'プレイヤー' + (i + 1) })),
+    settings: JSON.parse(JSON.stringify(L.DEFAULT_SETTINGS)),
+    holes: Array.from({ length: 18 }, (_, i) => ({
+      hole: i + 1, completed: false, order: ids.slice(),
+      results: Object.fromEntries(ids.map(id => [id, { putts: 2, entry: 'putter' }]))
+    }))
+  };
+}
+let st = null;
+try { st = JSON.parse(localStorage.getItem(KEY)); } catch (e) {}
+if (!st || st.version !== 1 || !st.holes || st.holes.length !== 18) st = fresh();
+st.settings = L.mergeSettings(st.settings);
+// 旧版で保存された金鉄ルールの点数を、現行の定義(2パット+1pt / 3パット以上-1pt)に一度だけそろえる
+if (st.rev !== 2) { const g = st.settings.localRules.goldIron; g.twoPuttPoints = 1; g.threePuttPoints = -1; delete g.othersPoints; st.rev = 2; }
+const save = () => { try { localStorage.setItem(KEY, JSON.stringify(st)); } catch (e) {} };
+const ids = () => st.players.map(p => p.id);
+const nm = id => esc(st.players.find(p => p.id === id).name);
+const names = () => Object.fromEntries(st.players.map(p => [p.id, p.name]));
+const get = p => p.split('.').reduce((o, k) => o[k], st.settings);
+function setPath(p, v) { const k = p.split('.'), last = k.pop(); k.reduce((o, x) => o[x], st.settings)[last] = v; }
+
+function holeView() {
+  const h = st.holes[st.cur - 1], res = L.calcHole(h, ids(), st.settings), errs = L.validateHole(h, ids());
+  const f1 = h.results[h.order[0]];
+  const gi = st.settings.localRules.goldIron.enabled && f1.entry === 'putter' && f1.putts >= 2
+    ? `<div class="seg" style="margin:8px 0"><button class="${h.goldIron ? 'on' : ''}" style="height:auto;padding:8px" data-a="goldiron" ${h.completed ? 'disabled' : ''}>金鉄: 金の人が外し、鉄の人よりカップに近づいた(${h.goldIron ? 'メダルを繰り上げ中' : '押すとメダルを繰り上げ'})</button></div>` : '';
+  const lk = h.completed ? 'disabled' : ''; // 確定済みのホールは入力を変更できない
+  const chips = st.holes.map(x => `<button class="chip ${x.hole === st.cur ? 'on' : ''} ${x.completed ? 'done' : ''}" data-a="go" data-v="${x.hole}">${x.hole}</button>`).join('');
+  const rows = h.order.map((id, i) => {
+    const r = h.results[id], p = res.ok ? res.players[id] : null, rk = p ? p.rank - 1 : i; // メダルは繰り上がり後の順位で表示
+    let pt = '';
+    if (p) pt = [p.voided ? '火消し' : p.award ? AW[p.award.type] : '', p.birdie ? (p.birdie === 'eagle' ? 'イーグル' : 'バーディー') : '', p.multiplier > 1 ? '×' + p.multiplier : '', p.penalty ? '罰' + p.penalty : '', p.goldIron ? '金鉄' + sg(p.goldIron) : '', sg(p.total) + 'pt'].filter(Boolean).join(' ');
+    const seg = [['putter', 'パター'], ['chipin', 'チップイン'], ['nonPutter', 'パター外']]
+      .map(([k, t]) => `<button class="${r.entry === k ? 'on' : ''}" data-a="entry" data-id="${id}" data-v="${k}" ${lk}>${t}</button>`).join('');
+    const step = r.entry === 'putter' ? `<div class="step"><button data-a="putt" data-id="${id}" data-v="-1" ${lk} aria-label="パット数を減らす">−</button><output>${r.putts}</output><button data-a="putt" data-id="${id}" data-v="1" ${lk} aria-label="パット数を増やす">＋</button></div>` : '';
+    const bm = st.settings.localRules.birdieMultiplier;
+    const cf = st.settings.conflictRules, needUnder = bm.enabled || cf.extinguish === 'birdieOnly' || (cf.extinguish === 'allOnePutt' && cf.protectBirdie);
+    const und = needUnder && p && p.award && p.award.type !== 'kuzuIron'
+      ? `<div class="seg" style="margin-top:8px">${[[0, 'パー以上'], [1, 'バーディー'], [2, 'イーグル以上']].map(([k, t]) => `<button class="${(r.under || 0) === k ? 'on' : ''}" data-a="under" data-id="${id}" data-v="${k}" ${lk}>${t}</button>`).join('')}</div>` : '';
+    return `<section class="row ${h.completed ? 'lock' : ''}" data-id="${id}"><div class="top"><button class="grip" aria-label="ドラッグして並べ替え" ${lk}>≡</button><span class="medal m${rk}">${MED[rk]}</span><b>${nm(id)}</b><span class="pts">${pt}</span>
+      <span class="mv"><button data-a="up" data-id="${id}" ${i && !h.completed ? '' : 'disabled'} aria-label="遠い方へ">▲</button><button data-a="dn" data-id="${id}" ${i < 3 && !h.completed ? '' : 'disabled'} aria-label="近い方へ">▼</button></span></div>${p ? `<div class="sub">精算収支 ${sg(p.net)}</div>` : ''}
+      <div class="ctl"><div class="seg">${seg}</div>${step}</div>${und}</section>`;
+  }).join('');
+  return `<div class="chips">${chips}</div>
+    <p class="sub">${st.cur}番ホール。上がグリーン上でカップから一番遠い人です(▲▼かドラッグ≡で並べ替え)。</p>
+    ${h.completed ? '<div class="sub">確定済みのため変更できません。修正するには「確定を取り消す」を押してください。</div>' : ''}
+    ${errs.map(e => `<div class="err">${esc(e)}</div>`).join('')}<div id="rows">${rows}</div>${gi}
+    <button class="main" data-a="done" ${errs.length && !h.completed ? 'disabled' : ''}>${h.completed ? '確定を取り消す' : 'このホールを確定'}</button>
+    <div class="nav2"><button data-a="prev" ${st.cur > 1 ? '' : 'disabled'}>前のホール</button><button data-a="next" ${st.cur < 18 ? '' : 'disabled'}>次のホール</button></div>`;
+}
+
+function scoreView() {
+  const r = L.calcRound(st), m = st.mode === 'total' ? 'total' : 'net'; // 初期表示は精算収支
+  const head = st.holes.map(h => `<th>${h.hole}</th>`).join('');
+  const body = st.players.map(p => {
+    const cells = st.holes.map(h => {
+      const b = r.byHole[h.hole];
+      if (!b) return `<td>${h.completed ? '!' : '–'}</td>`;
+      const t = b.players[p.id][m];
+      return `<td class="${cls(t)}">${sg(t)}</td>`;
+    }).join('');
+    const tot = m === 'net' ? r.net[p.id] : r.total[p.id];
+    return `<tr><td>${esc(p.name)}</td>${cells}<td class="${cls(tot)}">${sg(tot)}</td></tr>`;
+  }).join('');
+  const note = m === 'net' ? '精算収支 = 自分の点 × 3 − 他3人の合計点(全員の合計は0)' : 'そのホールで自分が記録したポイント';
+  return `<h2>スコア</h2>
+    <div class="seg" style="margin-bottom:8px"><button class="${m === 'total' ? 'on' : ''}" data-a="mode" data-v="total">記録ポイント</button><button class="${m === 'net' ? 'on' : ''}" data-a="mode" data-v="net">精算収支</button></div>
+    ${r.errors.map(e => `<div class="err">${e.hole}番ホールの入力に誤りがあります</div>`).join('')}
+    <div class="sc"><table><tr><th></th>${head}<th>計</th></tr>${body}</table></div>
+    <p class="sub">${note}。確定したホールだけ集計されます。</p>`;
+}
+
+function payView() {
+  const r = S.settleRound(st);
+  if (!r.ok) return `<h2>精算</h2>${r.errors.map(e => `<div class="err">${esc(e)}</div>`).join('')}`;
+  if (!st.holes.some(h => h.completed)) return `<h2>精算</h2><p class="sub">ホールを確定すると、ここに精算が表示されます。</p>`;
+  const rank = r.ranking.map(x => `<div class="li"><span>${x.rank}位 ${nm(x.id)}</span><span>${sg(x.total)}pt <b class="${cls(r.net[x.id])}">${yen(r.net[x.id])}</b></span></div>`).join('');
+  const tr = r.transfers.length ? r.transfers.map(t => `<div class="li"><span>${nm(t.from)} → ${nm(t.to)}</span><b>${S.formatYen(t.amount)}</b></div>`).join('') : '<div class="li">精算なし(全員同点)</div>';
+  const pr = r.pairs.map(t => `<div class="li"><span>${nm(t.from)} → ${nm(t.to)}</span><span>${S.formatYen(t.amount)}</span></div>`).join('');
+  return `<h2>順位と収支</h2><div class="card">${rank}</div><h2>支払い</h2><div class="card">${tr}</div>
+    <details><summary>2人ごとの内訳</summary><div class="card">${pr}</div></details>
+    <button class="main" data-a="copy">精算結果をコピー</button>`;
+}
+
+function settingsView() {
+  const chk = (p, l) => `<label class="sw"><input type="checkbox" data-p="${p}" ${get(p) ? 'checked' : ''}><span>${l}</span></label>`;
+  const num = (p, l) => `<label class="nm"><span>${l}</span><input type="number" inputmode="numeric" data-p="${p}" value="${get(p)}"></label>`;
+  const rad = (p, o) => o.map(([v, t]) => `<label class="rd"><input type="radio" name="${p}" data-p="${p}" value="${v}" ${get(p) === v ? 'checked' : ''}><span>${t}</span></label>`).join('');
+  const names = st.players.map((p, i) => `<input type="text" data-n="${p.id}" value="${esc(p.name)}" aria-label="プレイヤー${i + 1}の名前" maxlength="12">`).join('');
+  return `<h2>プレイヤー</h2><div class="card">${names}</div>
+    <h2>レート</h2><div class="card">${num('rate.yenPerPoint', '1ptあたり(円)')}</div>
+    <h2>ローカルルール</h2><div class="card">
+      ${chk('localRules.diamond.enabled', 'ダイヤモンド(チップイン)')}${num('localRules.diamond.points', 'ポイント')}
+      <p class="sub">チップインが一番遠い人だった場合</p>${rad('conflictRules.chipInOnFarthest', [['diamond', 'ダイヤモンドを採用'], ['gold', '金を採用']])}</div>
+    <div class="card" style="margin-top:8px">${chk('localRules.kuzuIron.enabled', 'クズ鉄(パター以外で入れた)')}${num('localRules.kuzuIron.points', 'ポイント')}</div>
+    <div class="card" style="margin-top:8px">${chk('localRules.threePuttPenalty.enabled', '3パットの罰符')}${num('localRules.threePuttPenalty.points', 'ポイント')}${num('localRules.threePuttPenalty.threshold', '何パット以上')}</div>
+    <div class="card" style="margin-top:8px">${chk('localRules.onePuttMultiplier.enabled', 'ワンパット時の倍付け')}${num('localRules.onePuttMultiplier.multiplier', '倍率')}
+      ${rad('localRules.onePuttMultiplier.mode', [['allFourOnePutt', '全員が1パットのホール'], ['goldWinnerOnly', '金を取った人だけ']])}</div>
+    <div class="card" style="margin-top:8px">${chk('localRules.birdieMultiplier.enabled', 'バーディーパットの倍付け')}${num('localRules.birdieMultiplier.multiplier', 'バーディー倍率')}${num('localRules.birdieMultiplier.eagleMultiplier', 'イーグル倍率')}
+      <p class="sub">倍付けが重なった場合</p>${rad('conflictRules.multiplierStacking', [['multiply', '掛け算(2倍×2倍=4倍)'], ['add', '足し算(2倍+2倍=3倍)']])}</div>
+    <div class="card" style="margin-top:8px">${chk('localRules.goldIron.enabled', '金鉄ルール(金が外して鉄より近づいたらメダル繰り上げ)')}
+      ${num('localRules.goldIron.twoPuttPoints', '外した人が2パット(pt)')}${num('localRules.goldIron.threePuttPoints', '外した人が3パット以上(pt)')}</div>
+    <div class="card" style="margin-top:8px"><p class="sub" style="margin-top:8px">火消し(後から入れた人が、先に入れた人のポイントを無効にする)</p>
+      ${rad('conflictRules.extinguish', [['off', 'なし'], ['allOnePutt', 'すべての1パット成功'], ['birdieOnly', 'バーディー同士のみ']])}
+      ${chk('conflictRules.protectBirdie', 'バーディーはパーでは火消しされない(「すべての1パット成功」のとき)')}</div>
+    <h2>ラウンド</h2><button class="main" style="background:var(--bad);border-color:var(--bad)" data-a="reset">入力をすべて消して最初から</button>`;
+}
+
+function render() {
+  const views = { settings: settingsView, hole: holeView, score: scoreView, pay: payView };
+  document.getElementById('v').innerHTML = views[st.tab]();
+  document.getElementById('nav').innerHTML = TABS.map(([k, t]) => `<button class="${st.tab === k ? 'on' : ''}" data-a="tab" data-v="${k}">${t}</button>`).join('');
+  const on = document.querySelector('.chip.on'); if (on) on.scrollIntoView({ inline: 'center', block: 'nearest' });
+  save();
+}
+
+document.addEventListener('click', e => {
+  const b = e.target.closest('[data-a]'); if (!b) return;
+  const a = b.dataset.a, id = b.dataset.id, v = b.dataset.v, h = st.holes[st.cur - 1];
+  if (a === 'copy') {
+    const r = S.settleRound(st);
+    if (navigator.clipboard && r.ok) navigator.clipboard.writeText(S.toText(r, names())).then(() => { b.textContent = 'コピーしました'; });
+    return;
+  }
+  if (h.completed && ['up', 'dn', 'entry', 'putt', 'under', 'goldiron'].indexOf(a) >= 0) return; // 確定済みは変更不可
+  if (a === 'tab') { st.tab = v; window.scrollTo(0, 0); }
+  else if (a === 'mode') st.mode = v;
+  else if (a === 'go') st.cur = +v;
+  else if (a === 'prev') st.cur = Math.max(1, st.cur - 1);
+  else if (a === 'next') st.cur = Math.min(18, st.cur + 1);
+  else if (a === 'up' || a === 'dn') { const i = h.order.indexOf(id), j = i + (a === 'up' ? -1 : 1); [h.order[i], h.order[j]] = [h.order[j], h.order[i]]; }
+  else if (a === 'goldiron') h.goldIron = !h.goldIron;
+  else if (a === 'under') h.results[id].under = Number(v);
+  else if (a === 'entry') h.results[id].entry = v;
+  else if (a === 'putt') h.results[id].putts = Math.min(9, Math.max(1, h.results[id].putts + Number(v)));
+  else if (a === 'done') { if (h.completed) { if (!confirm('確定を取り消すと、このホールの入力を変更できるようになります。取り消しますか?')) return; h.completed = false; } else { h.completed = true; if (st.cur < 18) st.cur++; } }
+  else if (a === 'reset') {
+    if (!confirm('入力したホールをすべて消します。名前と設定は残ります。よろしいですか?')) return;
+    const f = fresh(); f.players = st.players; f.settings = st.settings; f.tab = 'hole'; st = f;
+  }
+  render();
+});
+
+// ドラッグ&ドロップで並べ替え(つまみ≡をつかんで動かす。スマホでもマウスでも動作)
+let drag = null;
+document.addEventListener('pointerdown', e => {
+  const g = e.target.closest('.grip');
+  if (!g || st.holes[st.cur - 1].completed) return;
+  const el = g.closest('.row');
+  e.preventDefault();
+  if (g.setPointerCapture) g.setPointerCapture(e.pointerId);
+  drag = { el, box: document.getElementById('rows'), off: e.clientY - el.getBoundingClientRect().top };
+  el.classList.add('drag');
+});
+document.addEventListener('pointermove', e => {
+  if (!drag) return;
+  const { el, box } = drag, y = e.clientY;
+  const before = [...box.children].filter(x => x !== el).find(x => { const r = x.getBoundingClientRect(); return y < r.top + r.height / 2; });
+  if (before) { if (el.nextSibling !== before) box.insertBefore(el, before); }
+  else if (box.lastElementChild !== el) box.appendChild(el);
+  el.style.transform = 'none';
+  el.style.transform = `translateY(${y - drag.off - el.getBoundingClientRect().top}px)`;
+  if (y < 70) window.scrollBy(0, -14); else if (y > window.innerHeight - 90) window.scrollBy(0, 14); // 画面端で自動スクロール
+});
+function endDrag(apply) {
+  if (!drag) return;
+  const ids = [...drag.box.children].map(x => x.dataset.id), h = st.holes[st.cur - 1];
+  drag = null;
+  if (apply && ids.length === h.order.length) h.order = ids;
+  render();
+}
+document.addEventListener('pointerup', () => endDrag(true));
+document.addEventListener('pointercancel', () => endDrag(false));
+
+document.addEventListener('change', e => {
+  const t = e.target;
+  if (t.dataset.n) { st.players.find(p => p.id === t.dataset.n).name = t.value.trim() || '名無し'; save(); return; }
+  if (!t.dataset.p) return;
+  if (t.type === 'number' && !isFinite(parseFloat(t.value))) { render(); return; }
+  setPath(t.dataset.p, t.type === 'checkbox' ? t.checked : t.type === 'number' ? Number(t.value) : t.value);
+  render();
+});
+
+render();
+</script>
+</body>
+</html>
