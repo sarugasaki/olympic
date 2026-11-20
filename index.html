@@ -453,7 +453,7 @@ window.addEventListener('error', function (e) {
     var errors = [];
     var total = playerIds.reduce(function (s, pid) { return s + net[pid]; }, 0);
     if (total !== 0) {
-      errors.push('全員の収支の合計が0になりません(差額: ' + total + '円)');
+      errors.push('全員の収支の合計が0になりません(差額: ' + total + 'pts)');
     }
     if (transfers) {
       var bal = {};
@@ -464,7 +464,7 @@ window.addEventListener('error', function (e) {
       });
       playerIds.forEach(function (pid) {
         if (bal[pid] !== 0) {
-          errors.push('送金リストを実行しても ' + pid + ' の収支が0になりません(残り: ' + bal[pid] + '円)');
+          errors.push('送金リストを実行しても ' + pid + ' の収支が0になりません(残り: ' + bal[pid] + 'pts)');
         }
       });
     }
@@ -529,7 +529,7 @@ window.addEventListener('error', function (e) {
   }
 
   function formatYen(n) {
-    return String(Math.abs(Math.round(n))).replace(/\B(?=(\d{3})+(?!\d))/g, ',') + '円';
+    return String(Math.abs(Math.round(n))).replace(/\B(?=(\d{3})+(?!\d))/g, ',') + 'pts';
   }
 
   function formatPt(n) { return (n > 0 ? '+' : '') + n + 'pt'; }
@@ -584,7 +584,7 @@ const cls = n => n > 0 ? 'pos' : n < 0 ? 'neg' : '';
 function fresh() {
   const ids = ['p1', 'p2', 'p3', 'p4'];
   return {
-    version: 1, rev: 2, tab: 'hole', cur: 1,
+    version: 1, rev: 2, start: 'out', tab: 'hole', cur: 1,
     players: ids.map((id, i) => ({ id, name: 'プレイヤー' + (i + 1) })),
     settings: JSON.parse(JSON.stringify(L.DEFAULT_SETTINGS)),
     holes: Array.from({ length: 18 }, (_, i) => ({
@@ -601,6 +601,8 @@ st.settings = L.mergeSettings(st.settings);
 if (st.rev !== 2) { const g = st.settings.localRules.goldIron; g.twoPuttPoints = 1; g.threePuttPoints = -1; delete g.othersPoints; st.rev = 2; }
 const save = () => { try { localStorage.setItem(KEY, JSON.stringify(st)); } catch (e) {} };
 const ids = () => st.players.map(p => p.id);
+// プレー順: OUTスタートは1〜18番、INスタートは10〜18番のあと1〜9番
+const seq = () => st.start === 'in' ? [10, 11, 12, 13, 14, 15, 16, 17, 18, 1, 2, 3, 4, 5, 6, 7, 8, 9] : [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18];
 const nm = id => esc(st.players.find(p => p.id === id).name);
 const names = () => Object.fromEntries(st.players.map(p => [p.id, p.name]));
 const get = p => p.split('.').reduce((o, k) => o[k], st.settings);
@@ -612,7 +614,7 @@ function holeView() {
   const gi = st.settings.localRules.goldIron.enabled && f1.entry === 'putter' && f1.putts >= 2
     ? `<div class="seg" style="margin:8px 0"><button class="${h.goldIron ? 'on' : ''}" style="height:auto;padding:8px" data-a="goldiron" ${h.completed ? 'disabled' : ''}>金鉄: 金の人が外し、鉄の人よりカップに近づいた(${h.goldIron ? 'メダルを繰り上げ中' : '押すとメダルを繰り上げ'})</button></div>` : '';
   const lk = h.completed ? 'disabled' : ''; // 確定済みのホールは入力を変更できない
-  const chips = st.holes.map(x => `<button class="chip ${x.hole === st.cur ? 'on' : ''} ${x.completed ? 'done' : ''}" data-a="go" data-v="${x.hole}">${x.hole}</button>`).join('');
+  const chips = seq().map(n => st.holes[n - 1]).map(x => `<button class="chip ${x.hole === st.cur ? 'on' : ''} ${x.completed ? 'done' : ''}" data-a="go" data-v="${x.hole}">${x.hole}</button>`).join('');
   const rows = h.order.map((id, i) => {
     const r = h.results[id], p = res.ok ? res.players[id] : null, rk = p ? p.rank - 1 : i; // メダルは繰り上がり後の順位で表示
     let pt = '';
@@ -633,14 +635,15 @@ function holeView() {
     ${h.completed ? '<div class="sub">確定済みのため変更できません。修正するには「確定を取り消す」を押してください。</div>' : ''}
     ${errs.map(e => `<div class="err">${esc(e)}</div>`).join('')}<div id="rows">${rows}</div>${gi}
     <button class="main" data-a="done" ${errs.length && !h.completed ? 'disabled' : ''}>${h.completed ? '確定を取り消す' : 'このホールを確定'}</button>
-    <div class="nav2"><button data-a="prev" ${st.cur > 1 ? '' : 'disabled'}>前のホール</button><button data-a="next" ${st.cur < 18 ? '' : 'disabled'}>次のホール</button></div>`;
+    <div class="nav2"><button data-a="prev" ${seq().indexOf(st.cur) > 0 ? '' : 'disabled'}>前のホール</button><button data-a="next" ${seq().indexOf(st.cur) < 17 ? '' : 'disabled'}>次のホール</button></div>`;
 }
 
 function scoreView() {
   const r = L.calcRound(st), m = st.mode === 'total' ? 'total' : 'net'; // 初期表示は精算収支
-  const head = st.holes.map(h => `<th>${h.hole}</th>`).join('');
+  const hs = seq().map(n => st.holes[n - 1]);
+  const head = hs.map(h => `<th>${h.hole}</th>`).join('');
   const body = st.players.map(p => {
-    const cells = st.holes.map(h => {
+    const cells = hs.map(h => {
       const b = r.byHole[h.hole];
       if (!b) return `<td>${h.completed ? '!' : '–'}</td>`;
       const t = b.players[p.id][m];
@@ -674,8 +677,11 @@ function settingsView() {
   const num = (p, l) => `<label class="nm"><span>${l}</span><input type="number" inputmode="numeric" data-p="${p}" value="${get(p)}"></label>`;
   const rad = (p, o) => o.map(([v, t]) => `<label class="rd"><input type="radio" name="${p}" data-p="${p}" value="${v}" ${get(p) === v ? 'checked' : ''}><span>${t}</span></label>`).join('');
   const names = st.players.map((p, i) => `<input type="text" data-n="${p.id}" value="${esc(p.name)}" aria-label="プレイヤー${i + 1}の名前" maxlength="12">`).join('');
-  return `<h2>プレイヤー</h2><div class="card">${names}</div>
-    <h2>レート</h2><div class="card">${num('rate.yenPerPoint', '1ptあたり(円)')}</div>
+  const startRad = [['out', 'OUTスタート(1番ホールから入力)'], ['in', 'INスタート(10番ホールから入力)']]
+    .map(([v, t]) => `<label class="rd"><input type="radio" name="start" data-s="start" value="${v}" ${(st.start === 'in' ? 'in' : 'out') === v ? 'checked' : ''}><span>${t}</span></label>`).join('');
+  return `<h2>スタート</h2><div class="card">${startRad}</div>
+    <h2>プレイヤー</h2><div class="card">${names}</div>
+    <h2>レート</h2><div class="card">${num('rate.yenPerPoint', '1ptあたり(pts)')}</div>
     <h2>ローカルルール</h2><div class="card">
       ${chk('localRules.diamond.enabled', 'ダイヤモンド(チップイン)')}${num('localRules.diamond.points', 'ポイント')}
       <p class="sub">チップインが一番遠い人だった場合</p>${rad('conflictRules.chipInOnFarthest', [['diamond', 'ダイヤモンドを採用'], ['gold', '金を採用']])}</div>
@@ -713,17 +719,17 @@ document.addEventListener('click', e => {
   if (a === 'tab') { st.tab = v; window.scrollTo(0, 0); }
   else if (a === 'mode') st.mode = v;
   else if (a === 'go') st.cur = +v;
-  else if (a === 'prev') st.cur = Math.max(1, st.cur - 1);
-  else if (a === 'next') st.cur = Math.min(18, st.cur + 1);
+  else if (a === 'prev') { const q = seq(); st.cur = q[Math.max(0, q.indexOf(st.cur) - 1)]; }
+  else if (a === 'next') { const q = seq(); st.cur = q[Math.min(17, q.indexOf(st.cur) + 1)]; }
   else if (a === 'up' || a === 'dn') { const i = h.order.indexOf(id), j = i + (a === 'up' ? -1 : 1); [h.order[i], h.order[j]] = [h.order[j], h.order[i]]; }
   else if (a === 'goldiron') h.goldIron = !h.goldIron;
   else if (a === 'under') h.results[id].under = Number(v);
   else if (a === 'entry') h.results[id].entry = v;
   else if (a === 'putt') h.results[id].putts = Math.min(9, Math.max(1, h.results[id].putts + Number(v)));
-  else if (a === 'done') { if (h.completed) { if (!confirm('確定を取り消すと、このホールの入力を変更できるようになります。取り消しますか?')) return; h.completed = false; } else { h.completed = true; if (st.cur < 18) st.cur++; } }
+  else if (a === 'done') { if (h.completed) { if (!confirm('確定を取り消すと、このホールの入力を変更できるようになります。取り消しますか?')) return; h.completed = false; } else { h.completed = true; const q = seq(), i = q.indexOf(st.cur); if (i < 17) st.cur = q[i + 1]; } }
   else if (a === 'reset') {
     if (!confirm('入力したホールをすべて消します。名前と設定は残ります。よろしいですか?')) return;
-    const f = fresh(); f.players = st.players; f.settings = st.settings; f.tab = 'hole'; st = f;
+    const f = fresh(); f.players = st.players; f.settings = st.settings; f.start = st.start; f.cur = st.start === 'in' ? 10 : 1; f.tab = 'hole'; st = f;
   }
   render();
 });
@@ -761,6 +767,7 @@ document.addEventListener('pointercancel', () => endDrag(false));
 
 document.addEventListener('change', e => {
   const t = e.target;
+  if (t.dataset.s) { st[t.dataset.s] = t.value; st.cur = t.value === 'in' ? 10 : 1; render(); return; }
   if (t.dataset.n) { st.players.find(p => p.id === t.dataset.n).name = t.value.trim() || '名無し'; save(); return; }
   if (!t.dataset.p) return;
   if (t.type === 'number' && !isFinite(parseFloat(t.value))) { render(); return; }
