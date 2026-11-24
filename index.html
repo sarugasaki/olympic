@@ -585,7 +585,7 @@ function fresh() {
   const ids = ['p1', 'p2', 'p3', 'p4'];
   return {
     version: 1, rev: 2, start: 'out', tab: 'hole', cur: 1,
-    players: ids.map((id, i) => ({ id, name: 'プレイヤー' + (i + 1) })),
+    players: ids.map(id => ({ id, name: '' })),
     settings: JSON.parse(JSON.stringify(L.DEFAULT_SETTINGS)),
     holes: Array.from({ length: 18 }, (_, i) => ({
       hole: i + 1, completed: false, order: ids.slice(),
@@ -597,14 +597,17 @@ let st = null;
 try { st = JSON.parse(localStorage.getItem(KEY)); } catch (e) {}
 if (!st || st.version !== 1 || !st.holes || st.holes.length !== 18) st = fresh();
 st.settings = L.mergeSettings(st.settings);
+st.players.forEach(p => { if (/^プレイヤー[1-4]$/.test(p.name)) p.name = ''; });
 // 旧版で保存された金鉄ルールの点数を、現行の定義(2パット+1pt / 3パット以上-1pt)に一度だけそろえる
 if (st.rev !== 2) { const g = st.settings.localRules.goldIron; g.twoPuttPoints = 1; g.threePuttPoints = -1; delete g.othersPoints; st.rev = 2; }
 const save = () => { try { localStorage.setItem(KEY, JSON.stringify(st)); } catch (e) {} };
 const ids = () => st.players.map(p => p.id);
 // プレー順: OUTスタートは1〜18番、INスタートは10〜18番のあと1〜9番
 const seq = () => st.start === 'in' ? [10, 11, 12, 13, 14, 15, 16, 17, 18, 1, 2, 3, 4, 5, 6, 7, 8, 9] : [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18];
-const nm = id => esc(st.players.find(p => p.id === id).name);
-const names = () => Object.fromEntries(st.players.map(p => [p.id, p.name]));
+// 名前が空(未入力)のときは「プレーヤー1〜4」を表示名にする
+const pname = p => p.name || 'プレーヤー' + (st.players.indexOf(p) + 1);
+const nm = id => esc(pname(st.players.find(p => p.id === id)));
+const names = () => Object.fromEntries(st.players.map(p => [p.id, pname(p)]));
 const get = p => p.split('.').reduce((o, k) => o[k], st.settings);
 function setPath(p, v) { const k = p.split('.'), last = k.pop(); k.reduce((o, x) => o[x], st.settings)[last] = v; }
 
@@ -650,7 +653,7 @@ function scoreView() {
       return `<td class="${cls(t)}">${sg(t)}</td>`;
     }).join('');
     const tot = m === 'net' ? r.net[p.id] : r.total[p.id];
-    return `<tr><td>${esc(p.name)}</td>${cells}<td class="${cls(tot)}">${sg(tot)}</td></tr>`;
+    return `<tr><td>${esc(pname(p))}</td>${cells}<td class="${cls(tot)}">${sg(tot)}</td></tr>`;
   }).join('');
   const note = m === 'net' ? '精算収支 = 自分の点 × 3 − 他3人の合計点(全員の合計は0)' : 'そのホールで自分が記録したポイント';
   return `<h2>スコア</h2>
@@ -669,18 +672,19 @@ function payView() {
   const pr = r.pairs.map(t => `<div class="li"><span>${nm(t.from)} → ${nm(t.to)}</span><span>${S.formatYen(t.amount)}</span></div>`).join('');
   return `<h2>順位と収支</h2><div class="card">${rank}</div><h2>支払い</h2><div class="card">${tr}</div>
     <details><summary>2人ごとの内訳</summary><div class="card">${pr}</div></details>
-    <button class="main" data-a="copy">精算結果をコピー</button>`;
+    <button class="main" data-a="copy">精算結果をコピー</button>
+    <button class="main" data-a="shot" style="margin-top:8px">スクリーンショットを保存</button>`;
 }
 
 function settingsView() {
   const chk = (p, l) => `<label class="sw"><input type="checkbox" data-p="${p}" ${get(p) ? 'checked' : ''}><span>${l}</span></label>`;
   const num = (p, l) => `<label class="nm"><span>${l}</span><input type="number" inputmode="numeric" data-p="${p}" value="${get(p)}"></label>`;
   const rad = (p, o) => o.map(([v, t]) => `<label class="rd"><input type="radio" name="${p}" data-p="${p}" value="${v}" ${get(p) === v ? 'checked' : ''}><span>${t}</span></label>`).join('');
-  const names = st.players.map((p, i) => `<input type="text" data-n="${p.id}" value="${esc(p.name)}" aria-label="プレイヤー${i + 1}の名前" maxlength="12">`).join('');
+  const names = st.players.map((p, i) => `<input type="text" data-n="${p.id}" value="${esc(p.name)}" placeholder="プレーヤー${i + 1}" aria-label="プレーヤー${i + 1}の名前" maxlength="12">`).join('');
   const startRad = [['out', 'OUTスタート(1番ホールから入力)'], ['in', 'INスタート(10番ホールから入力)']]
     .map(([v, t]) => `<label class="rd"><input type="radio" name="start" data-s="start" value="${v}" ${(st.start === 'in' ? 'in' : 'out') === v ? 'checked' : ''}><span>${t}</span></label>`).join('');
   return `<h2>スタート</h2><div class="card">${startRad}</div>
-    <h2>プレイヤー</h2><div class="card">${names}</div>
+    <h2>プレーヤー</h2><div class="card">${names}</div>
     <h2>レート</h2><div class="card">${num('rate.yenPerPoint', '1ptあたり(pts)')}</div>
     <h2>ローカルルール</h2><div class="card">
       ${chk('localRules.diamond.enabled', 'ダイヤモンド(チップイン)')}${num('localRules.diamond.points', 'ポイント')}
@@ -710,6 +714,7 @@ function render() {
 document.addEventListener('click', e => {
   const b = e.target.closest('[data-a]'); if (!b) return;
   const a = b.dataset.a, id = b.dataset.id, v = b.dataset.v, h = st.holes[st.cur - 1];
+  if (a === 'shot') { saveShot(b); return; }
   if (a === 'copy') {
     const r = S.settleRound(st);
     if (navigator.clipboard && r.ok) navigator.clipboard.writeText(S.toText(r, names())).then(() => { b.textContent = 'コピーしました'; });
@@ -733,6 +738,63 @@ document.addEventListener('click', e => {
   }
   render();
 });
+
+// 精算結果を画像(PNG)にして保存・共有する(外部ライブラリは使わず、canvasに直接描く)
+function drawResult(r) {
+  const W = 720, PAD = 32, RH = 56, scale = 2;
+  const rows = r.ranking.length, tr = Math.max(1, r.transfers.length);
+  const H = 96 + 24 + 40 + rows * RH + 24 + 40 + tr * RH + 24 + 40;
+  const cv = document.createElement('canvas');
+  cv.width = W * scale; cv.height = H * scale;
+  const c = cv.getContext('2d');
+  c.scale(scale, scale);
+  const F = '"Hiragino Sans","Noto Sans JP","Yu Gothic",sans-serif', GREEN = '#1b5b39', RED = '#b3261e', INK = '#16251c';
+  const nmOf = id => pname(st.players.find(p => p.id === id));
+  const fit = (t, max) => { while (t.length > 1 && c.measureText(t).width > max) t = t.slice(0, -1); return t; };
+  c.fillStyle = '#f3f6ef'; c.fillRect(0, 0, W, H);
+  c.fillStyle = GREEN; c.fillRect(0, 0, W, 96);
+  c.fillStyle = '#fff'; c.textAlign = 'left'; c.textBaseline = 'alphabetic';
+  c.font = `bold 34px ${F}`; c.fillText('オリンピック精算', PAD, 46);
+  c.font = `20px ${F}`; c.fillText(new Date().toLocaleDateString('ja-JP') + '   1pt = ' + S.formatYen(r.rate), PAD, 76);
+  let y = 96 + 24;
+  const title = t => { c.fillStyle = INK; c.textAlign = 'left'; c.font = `bold 26px ${F}`; c.fillText(t, PAD, y + 28); y += 40; };
+  const line = () => { c.strokeStyle = '#d3dbcd'; c.lineWidth = 1; c.beginPath(); c.moveTo(PAD, y + RH); c.lineTo(W - PAD, y + RH); c.stroke(); };
+  title('順位と収支');
+  r.ranking.forEach(x => {
+    const net = r.net[x.id], col = net > 0 ? GREEN : net < 0 ? RED : INK;
+    c.font = `24px ${F}`; c.textAlign = 'left'; c.fillStyle = INK;
+    c.fillText(fit(x.rank + '位 ' + nmOf(x.id), 330), PAD, y + 36);
+    c.textAlign = 'right'; c.fillStyle = INK; c.fillText(sg(x.total) + 'pt', W - PAD - 190, y + 36);
+    c.fillStyle = col; c.font = `bold 24px ${F}`; c.fillText(yen(net), W - PAD, y + 36);
+    line(); y += RH;
+  });
+  y += 24;
+  title('支払い');
+  if (!r.transfers.length) { c.font = `24px ${F}`; c.textAlign = 'left'; c.fillStyle = INK; c.fillText('精算なし(全員同点)', PAD, y + 36); }
+  r.transfers.forEach(t => {
+    c.font = `24px ${F}`; c.textAlign = 'left'; c.fillStyle = INK;
+    c.fillText(fit(nmOf(t.from) + ' → ' + nmOf(t.to), 430), PAD, y + 36);
+    c.textAlign = 'right'; c.font = `bold 24px ${F}`; c.fillText(S.formatYen(t.amount), W - PAD, y + 36);
+    line(); y += RH;
+  });
+  return cv;
+}
+async function saveShot(btn) {
+  const r = S.settleRound(st);
+  if (!r.ok) return;
+  const blob = await new Promise(res => drawResult(r).toBlob(res, 'image/png'));
+  const file = new File([blob], 'olympic-result.png', { type: 'image/png' });
+  // スマホでは共有画面(保存・LINEなど)を開く。使えない環境では画像ファイルとしてダウンロードする
+  if (navigator.canShare && navigator.canShare({ files: [file] })) {
+    try { await navigator.share({ files: [file], title: 'オリンピック精算' }); return; }
+    catch (e) { if (e.name === 'AbortError') return; }
+  }
+  const url = URL.createObjectURL(blob), a = document.createElement('a');
+  a.href = url; a.download = 'olympic-result.png';
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 10000);
+  if (btn) btn.textContent = '画像を保存しました';
+}
 
 // ドラッグ&ドロップで並べ替え(つまみ≡をつかんで動かす。スマホでもマウスでも動作)
 let drag = null;
@@ -768,7 +830,7 @@ document.addEventListener('pointercancel', () => endDrag(false));
 document.addEventListener('change', e => {
   const t = e.target;
   if (t.dataset.s) { st[t.dataset.s] = t.value; st.cur = t.value === 'in' ? 10 : 1; render(); return; }
-  if (t.dataset.n) { st.players.find(p => p.id === t.dataset.n).name = t.value.trim() || '名無し'; save(); return; }
+  if (t.dataset.n) { st.players.find(p => p.id === t.dataset.n).name = t.value.trim(); save(); return; }
   if (!t.dataset.p) return;
   if (t.type === 'number' && !isFinite(parseFloat(t.value))) { render(); return; }
   setPath(t.dataset.p, t.type === 'checkbox' ? t.checked : t.type === 'number' ? Number(t.value) : t.value);
