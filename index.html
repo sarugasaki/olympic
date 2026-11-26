@@ -622,7 +622,9 @@ function holeView() {
     const r = h.results[id], p = res.ok ? res.players[id] : null, rk = p ? p.rank - 1 : i; // メダルは繰り上がり後の順位で表示
     let pt = '';
     if (p) pt = [p.voided ? '火消し' : p.award ? AW[p.award.type] : '', p.birdie ? (p.birdie === 'eagle' ? 'イーグル' : 'バーディー') : '', p.multiplier > 1 ? '×' + p.multiplier : '', p.penalty ? '罰' + p.penalty : '', p.goldIron ? '金鉄' + sg(p.goldIron) : '', sg(p.total) + 'pt'].filter(Boolean).join(' ');
+    // 「パター外」はクズ鉄がONのときだけ表示する(すでにパター外が選ばれている行は、切り替えられるよう表示を残す)
     const seg = [['putter', 'パター'], ['chipin', 'チップイン'], ['nonPutter', 'パター外']]
+      .filter(([k]) => k !== 'nonPutter' || st.settings.localRules.kuzuIron.enabled || r.entry === 'nonPutter')
       .map(([k, t]) => `<button class="${r.entry === k ? 'on' : ''}" data-a="entry" data-id="${id}" data-v="${k}" ${lk}>${t}</button>`).join('');
     const step = r.entry === 'putter' ? `<div class="step"><button data-a="putt" data-id="${id}" data-v="-1" ${lk} aria-label="パット数を減らす">−</button><output>${r.putts}</output><button data-a="putt" data-id="${id}" data-v="1" ${lk} aria-label="パット数を増やす">＋</button></div>` : '';
     const bm = st.settings.localRules.birdieMultiplier;
