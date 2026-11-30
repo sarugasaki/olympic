@@ -89,12 +89,15 @@ window.addEventListener('error', function (e) {
   'use strict';
 
   var RANK_KEYS = ['gold', 'silver', 'bronze', 'iron'];
+  var RANK_KEYS_3 = ['gold', 'silver', 'iron']; // 3人プレー: 金・銀・鉄(一番近い人は鉄)
+  function rankKeys(n) { return n === 3 ? RANK_KEYS_3 : RANK_KEYS; }
   var ENTRY_TYPES = ['putter', 'chipin', 'nonPutter'];
   var MULTIPLIER_MODES = ['allFourOnePutt', 'goldWinnerOnly'];
   var CHIPIN_CONFLICT = ['diamond', 'gold'];
 
   var DEFAULT_SETTINGS = {
     basePoints: { gold: 4, silver: 3, bronze: 2, iron: 1 },
+    basePoints3: { gold: 4, silver: 3, iron: 1 }, // 3人プレーの配点
     localRules: {
       diamond: { enabled: true, points: 5 },
       kuzuIron: { enabled: true, points: -1 },
@@ -114,6 +117,7 @@ window.addEventListener('error', function (e) {
     var d = DEFAULT_SETTINGS;
     return {
       basePoints: Object.assign({}, d.basePoints, s.basePoints),
+      basePoints3: Object.assign({}, d.basePoints3, s.basePoints3),
       localRules: {
         diamond: Object.assign({}, d.localRules.diamond, lr.diamond),
         kuzuIron: Object.assign({}, d.localRules.kuzuIron, lr.kuzuIron),
@@ -130,6 +134,7 @@ window.addEventListener('error', function (e) {
   /** ホール入力の妥当性チェック。エラーメッセージの配列を返す(空なら正常) */
   function validateHole(hole, playerIds) {
     var errors = [];
+    if (playerIds.length !== 3 && playerIds.length !== 4) errors.push('プレーヤーは3人または4人です');
     if (!hole || !Array.isArray(hole.order) || !hole.results) {
       return ['order または results がありません'];
     }
@@ -173,7 +178,8 @@ window.addEventListener('error', function (e) {
 
     var st = mergeSettings(settingsInput);
     var lr = st.localRules;
-    var base = st.basePoints;
+    var n = playerIds.length, keys = rankKeys(n);
+    var base = n === 3 ? st.basePoints3 : st.basePoints;
     var out = {};
 
     // 1.5) 金鉄ルール: 一番遠い人(金)が1パットを外し、鉄の人よりカップに近づいた場合(hole.goldIron)、
@@ -188,7 +194,7 @@ window.addEventListener('error', function (e) {
     // 2) 獲得ポイントの判定
     ord.forEach(function (pid, idx) {
       var r = hole.results[pid];
-      var rankKey = RANK_KEYS[idx];
+      var rankKey = keys[idx];
       var award = null;
 
       if (r.entry === 'putter') {
@@ -334,6 +340,7 @@ window.addEventListener('error', function (e) {
   var api = {
     DEFAULT_SETTINGS: DEFAULT_SETTINGS,
     RANK_KEYS: RANK_KEYS,
+    rankKeys: rankKeys,
     ENTRY_TYPES: ENTRY_TYPES,
     MULTIPLIER_MODES: MULTIPLIER_MODES,
     CHIPIN_CONFLICT: CHIPIN_CONFLICT,
@@ -574,6 +581,10 @@ window.addEventListener('error', function (e) {
 <script>
 const L = OlympicLogic, S = OlympicSettlement, KEY = 'olympic-v1';
 const MED = ['金', '銀', '銅', '鉄'];
+// プレー人数: 3人または4人(名前は常に4人分を保持し、3人のときは先頭の3人だけを使う)
+const cnt = () => st.playerCount === 3 ? 3 : 4;
+const players = () => st.players.slice(0, cnt());
+const medalIdx = r => cnt() === 3 ? [0, 1, 3][r] : r; // 3人のメダルは金・銀・鉄
 const AW = { gold: '金', silver: '銀', bronze: '銅', iron: '鉄', diamond: 'ダイヤ', kuzuIron: 'クズ鉄' };
 const TABS = [['settings', '設定'], ['hole', 'ホール'], ['score', 'スコア'], ['pay', '精算']];
 const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -584,7 +595,7 @@ const cls = n => n > 0 ? 'pos' : n < 0 ? 'neg' : '';
 function fresh() {
   const ids = ['p1', 'p2', 'p3', 'p4'];
   return {
-    version: 1, rev: 2, start: 'out', tab: 'hole', cur: 1,
+    version: 1, rev: 2, start: 'out', playerCount: 4, tab: 'hole', cur: 1,
     players: ids.map(id => ({ id, name: '' })),
     settings: JSON.parse(JSON.stringify(L.DEFAULT_SETTINGS)),
     holes: Array.from({ length: 18 }, (_, i) => ({
@@ -601,7 +612,15 @@ st.players.forEach(p => { if (/^プレイヤー[1-4]$/.test(p.name)) p.name = ''
 // 旧版で保存された金鉄ルールの点数を、現行の定義(2パット+1pt / 3パット以上-1pt)に一度だけそろえる
 if (st.rev !== 2) { const g = st.settings.localRules.goldIron; g.twoPuttPoints = 1; g.threePuttPoints = -1; delete g.othersPoints; st.rev = 2; }
 const save = () => { try { localStorage.setItem(KEY, JSON.stringify(st)); } catch (e) {} };
-const ids = () => st.players.map(p => p.id);
+const ids = () => players().map(p => p.id);
+// 計算に使うホール(有効なプレーヤーだけの並び順)と、計算用のラウンド状態
+const act = h => ({ ...h, order: h.order.filter(id => ids().includes(id)) });
+const view = () => ({ players: players(), settings: st.settings, holes: st.holes.map(act) });
+// 並び順は「有効なプレーヤー(現在の順)→ それ以外」にそろえる
+const normalize = () => st.holes.forEach(h => {
+  const keep = h.order.filter(id => ids().includes(id));
+  h.order = keep.concat(st.players.map(p => p.id).filter(id => !keep.includes(id)));
+});
 // プレー順: OUTスタートは1〜18番、INスタートは10〜18番のあと1〜9番
 const seq = () => st.start === 'in' ? [10, 11, 12, 13, 14, 15, 16, 17, 18, 1, 2, 3, 4, 5, 6, 7, 8, 9] : [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18];
 // 名前が空(未入力)のときは「プレーヤー1〜4」を表示名にする
@@ -612,13 +631,13 @@ const get = p => p.split('.').reduce((o, k) => o[k], st.settings);
 function setPath(p, v) { const k = p.split('.'), last = k.pop(); k.reduce((o, x) => o[x], st.settings)[last] = v; }
 
 function holeView() {
-  const h = st.holes[st.cur - 1], res = L.calcHole(h, ids(), st.settings), errs = L.validateHole(h, ids());
-  const f1 = h.results[h.order[0]];
+  const h = st.holes[st.cur - 1], hv = act(h), res = L.calcHole(hv, ids(), st.settings), errs = L.validateHole(hv, ids());
+  const f1 = h.results[hv.order[0]];
   const gi = st.settings.localRules.goldIron.enabled && f1.entry === 'putter' && f1.putts >= 2
     ? `<div class="seg" style="margin:8px 0"><button class="${h.goldIron ? 'on' : ''}" style="height:auto;padding:8px" data-a="goldiron" ${h.completed ? 'disabled' : ''}>金鉄: 金の人が外し、鉄の人よりカップに近づいた(${h.goldIron ? 'メダルを繰り上げ中' : '押すとメダルを繰り上げ'})</button></div>` : '';
   const lk = h.completed ? 'disabled' : ''; // 確定済みのホールは入力を変更できない
   const chips = seq().map(n => st.holes[n - 1]).map(x => `<button class="chip ${x.hole === st.cur ? 'on' : ''} ${x.completed ? 'done' : ''}" data-a="go" data-v="${x.hole}">${x.hole}</button>`).join('');
-  const rows = h.order.map((id, i) => {
+  const rows = hv.order.map((id, i) => {
     const r = h.results[id], p = res.ok ? res.players[id] : null, rk = p ? p.rank - 1 : i; // メダルは繰り上がり後の順位で表示
     let pt = '';
     if (p) pt = [p.voided ? '火消し' : p.award ? AW[p.award.type] : '', p.birdie ? (p.birdie === 'eagle' ? 'イーグル' : 'バーディー') : '', p.multiplier > 1 ? '×' + p.multiplier : '', p.penalty ? '罰' + p.penalty : '', p.goldIron ? '金鉄' + sg(p.goldIron) : '', sg(p.total) + 'pt'].filter(Boolean).join(' ');
@@ -631,8 +650,8 @@ function holeView() {
     const cf = st.settings.conflictRules, needUnder = bm.enabled || cf.extinguish === 'birdieOnly' || (cf.extinguish === 'allOnePutt' && cf.protectBirdie);
     const und = needUnder && p && p.award && p.award.type !== 'kuzuIron'
       ? `<div class="seg" style="margin-top:8px">${[[0, 'パー以上'], [1, 'バーディー'], [2, 'イーグル以上']].map(([k, t]) => `<button class="${(r.under || 0) === k ? 'on' : ''}" data-a="under" data-id="${id}" data-v="${k}" ${lk}>${t}</button>`).join('')}</div>` : '';
-    return `<section class="row ${h.completed ? 'lock' : ''}" data-id="${id}"><div class="top"><button class="grip" aria-label="ドラッグして並べ替え" ${lk}>≡</button><span class="medal m${rk}">${MED[rk]}</span><b>${nm(id)}</b><span class="pts">${pt}</span>
-      <span class="mv"><button data-a="up" data-id="${id}" ${i && !h.completed ? '' : 'disabled'} aria-label="遠い方へ">▲</button><button data-a="dn" data-id="${id}" ${i < 3 && !h.completed ? '' : 'disabled'} aria-label="近い方へ">▼</button></span></div>${p ? `<div class="sub">精算収支 ${sg(p.net)}</div>` : ''}
+    return `<section class="row ${h.completed ? 'lock' : ''}" data-id="${id}"><div class="top"><button class="grip" aria-label="ドラッグして並べ替え" ${lk}>≡</button><span class="medal m${medalIdx(rk)}">${MED[medalIdx(rk)]}</span><b>${nm(id)}</b><span class="pts">${pt}</span>
+      <span class="mv"><button data-a="up" data-id="${id}" ${i && !h.completed ? '' : 'disabled'} aria-label="遠い方へ">▲</button><button data-a="dn" data-id="${id}" ${i < hv.order.length - 1 && !h.completed ? '' : 'disabled'} aria-label="近い方へ">▼</button></span></div>${p ? `<div class="sub">精算収支 ${sg(p.net)}</div>` : ''}
       <div class="ctl"><div class="seg">${seg}</div>${step}</div>${und}</section>`;
   }).join('');
   return `<div class="chips">${chips}</div>
@@ -644,10 +663,10 @@ function holeView() {
 }
 
 function scoreView() {
-  const r = L.calcRound(st), m = st.mode === 'total' ? 'total' : 'net'; // 初期表示は精算収支
+  const r = L.calcRound(view()), m = st.mode === 'total' ? 'total' : 'net'; // 初期表示は精算収支
   const hs = seq().map(n => st.holes[n - 1]);
   const head = hs.map(h => `<th>${h.hole}</th>`).join('');
-  const body = st.players.map(p => {
+  const body = players().map(p => {
     const cells = hs.map(h => {
       const b = r.byHole[h.hole];
       if (!b) return `<td>${h.completed ? '!' : '–'}</td>`;
@@ -657,7 +676,7 @@ function scoreView() {
     const tot = m === 'net' ? r.net[p.id] : r.total[p.id];
     return `<tr><td>${esc(pname(p))}</td>${cells}<td class="${cls(tot)}">${sg(tot)}</td></tr>`;
   }).join('');
-  const note = m === 'net' ? '精算収支 = 自分の点 × 3 − 他3人の合計点(全員の合計は0)' : 'そのホールで自分が記録したポイント';
+  const note = m === 'net' ? `精算収支 = 自分の点 × ${cnt() - 1} − 他${cnt() - 1}人の合計点(全員の合計は0)` : 'そのホールで自分が記録したポイント';
   return `<h2>スコア</h2>
     <div class="seg" style="margin-bottom:8px"><button class="${m === 'total' ? 'on' : ''}" data-a="mode" data-v="total">記録ポイント</button><button class="${m === 'net' ? 'on' : ''}" data-a="mode" data-v="net">精算収支</button></div>
     ${r.errors.map(e => `<div class="err">${e.hole}番ホールの入力に誤りがあります</div>`).join('')}
@@ -666,7 +685,7 @@ function scoreView() {
 }
 
 function payView() {
-  const r = S.settleRound(st);
+  const r = S.settleRound(view());
   if (!r.ok) return `<h2>精算</h2>${r.errors.map(e => `<div class="err">${esc(e)}</div>`).join('')}`;
   if (!st.holes.some(h => h.completed)) return `<h2>精算</h2><p class="sub">ホールを確定すると、ここに精算が表示されます。</p>`;
   const rank = r.ranking.map(x => `<div class="li"><span>${x.rank}位 ${nm(x.id)}</span><span>${sg(x.total)}pt <b class="${cls(r.net[x.id])}">${yen(r.net[x.id])}</b></span></div>`).join('');
@@ -682,12 +701,17 @@ function settingsView() {
   const chk = (p, l) => `<label class="sw"><input type="checkbox" data-p="${p}" ${get(p) ? 'checked' : ''}><span>${l}</span></label>`;
   const num = (p, l) => `<label class="nm"><span>${l}</span><input type="number" inputmode="numeric" data-p="${p}" value="${get(p)}"></label>`;
   const rad = (p, o) => o.map(([v, t]) => `<label class="rd"><input type="radio" name="${p}" data-p="${p}" value="${v}" ${get(p) === v ? 'checked' : ''}><span>${t}</span></label>`).join('');
-  const names = st.players.map((p, i) => `<input type="text" data-n="${p.id}" value="${esc(p.name)}" placeholder="プレーヤー${i + 1}" aria-label="プレーヤー${i + 1}の名前" maxlength="12">`).join('');
+  const names = players().map((p, i) => `<input type="text" data-n="${p.id}" value="${esc(p.name)}" placeholder="プレーヤー${i + 1}" aria-label="プレーヤー${i + 1}の名前" maxlength="12">`).join('');
   const startRad = [['out', 'OUTスタート(1番ホールから入力)'], ['in', 'INスタート(10番ホールから入力)']]
     .map(([v, t]) => `<label class="rd"><input type="radio" name="start" data-s="start" value="${v}" ${(st.start === 'in' ? 'in' : 'out') === v ? 'checked' : ''}><span>${t}</span></label>`).join('');
+  const locked = st.holes.some(h => h.completed);
+  const cntRad = [[4, '4人'], [3, '3人']].map(([v, t]) => `<label class="rd"><input type="radio" name="pc" data-s="playerCount" value="${v}" ${cnt() === v ? 'checked' : ''} ${locked ? 'disabled' : ''}><span>${t}</span></label>`).join('');
+  const base3 = cnt() === 3 ? `<h2>3人プレーの配点</h2><div class="card">${num('basePoints3.gold', '金(pt)')}${num('basePoints3.silver', '銀(pt)')}${num('basePoints3.iron', '鉄(pt)')}<p class="sub">一番遠い人が金、2番目が銀、一番近い人が鉄です(銅は使いません)。</p></div>` : '';
   return `<h2>スタート</h2><div class="card">${startRad}</div>
+    <h2>プレー人数</h2><div class="card">${cntRad}${locked ? '<p class="sub">確定済みのホールがあるため、人数は変更できません。変更するには、下の「入力をすべて消して最初から」を押してください。</p>' : ''}</div>
     <h2>プレーヤー</h2><div class="card">${names}</div>
     <h2>レート</h2><div class="card">${num('rate.yenPerPoint', '1ptあたり(pts)')}</div>
+    ${base3}
     <h2>ローカルルール</h2><div class="card">
       ${chk('localRules.diamond.enabled', 'ダイヤモンド(チップイン)')}${num('localRules.diamond.points', 'ポイント')}
       <p class="sub">チップインが一番遠い人だった場合</p>${rad('conflictRules.chipInOnFarthest', [['diamond', 'ダイヤモンドを採用'], ['gold', '金を採用']])}</div>
@@ -718,7 +742,7 @@ document.addEventListener('click', e => {
   const a = b.dataset.a, id = b.dataset.id, v = b.dataset.v, h = st.holes[st.cur - 1];
   if (a === 'shot') { saveShot(b); return; }
   if (a === 'copy') {
-    const r = S.settleRound(st);
+    const r = S.settleRound(view());
     if (navigator.clipboard && r.ok) navigator.clipboard.writeText(S.toText(r, names())).then(() => { b.textContent = 'コピーしました'; });
     return;
   }
@@ -736,7 +760,7 @@ document.addEventListener('click', e => {
   else if (a === 'done') { if (h.completed) { if (!confirm('確定を取り消すと、このホールの入力を変更できるようになります。取り消しますか?')) return; h.completed = false; } else { h.completed = true; const q = seq(), i = q.indexOf(st.cur); if (i < 17) st.cur = q[i + 1]; } }
   else if (a === 'reset') {
     if (!confirm('入力したホールをすべて消します。名前と設定は残ります。よろしいですか?')) return;
-    const f = fresh(); f.players = st.players; f.settings = st.settings; f.start = st.start; f.cur = st.start === 'in' ? 10 : 1; f.tab = 'hole'; st = f;
+    const f = fresh(); f.players = st.players; f.settings = st.settings; f.start = st.start; f.playerCount = st.playerCount; f.cur = st.start === 'in' ? 10 : 1; f.tab = 'hole'; st = f;
   }
   render();
 });
@@ -782,7 +806,7 @@ function drawResult(r) {
   return cv;
 }
 async function saveShot(btn) {
-  const r = S.settleRound(st);
+  const r = S.settleRound(view());
   if (!r.ok) return;
   const blob = await new Promise(res => drawResult(r).toBlob(res, 'image/png'));
   const file = new File([blob], 'olympic-result.png', { type: 'image/png' });
@@ -823,7 +847,7 @@ function endDrag(apply) {
   if (!drag) return;
   const ids = [...drag.box.children].map(x => x.dataset.id), h = st.holes[st.cur - 1];
   drag = null;
-  if (apply && ids.length === h.order.length) h.order = ids;
+  if (apply && ids.length === cnt()) h.order = ids.concat(h.order.filter(id => !ids.includes(id)));
   render();
 }
 document.addEventListener('pointerup', () => endDrag(true));
@@ -831,6 +855,10 @@ document.addEventListener('pointercancel', () => endDrag(false));
 
 document.addEventListener('change', e => {
   const t = e.target;
+  if (t.dataset.s === 'playerCount') { // 確定済みのホールがあるときは人数を変えられない
+    if (!st.holes.some(h => h.completed)) { st.playerCount = Number(t.value) === 3 ? 3 : 4; normalize(); }
+    render(); return;
+  }
   if (t.dataset.s) { st[t.dataset.s] = t.value; st.cur = t.value === 'in' ? 10 : 1; render(); return; }
   if (t.dataset.n) { st.players.find(p => p.id === t.dataset.n).name = t.value.trim(); save(); return; }
   if (!t.dataset.p) return;
@@ -839,6 +867,7 @@ document.addEventListener('change', e => {
   render();
 });
 
+normalize(); // 並び順を「有効なプレーヤー → それ以外」にそろえる
 render();
 </script>
 </body>
